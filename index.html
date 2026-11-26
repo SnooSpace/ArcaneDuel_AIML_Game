@@ -1,0 +1,1411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ARCANE DUEL</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- CDNs -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg: #0a0a1a;
+      --fireball-1: #ff6b35; --fireball-2: #ff9500;
+      --lightning-1: #7df9ff; --lightning-2: #ffffff;
+      --shield-1: #4cc9f0; --shield-2: #4361ee;
+      --frost-1: #caf0f8; --frost-2: #90e0ef;
+      --vortex-1: #c77dff; --vortex-2: #7b2d8b;
+
+      --font-head: 'Cinzel Decorative', serif;
+      --font-body: 'Rajdhani', sans-serif;
+    }
+
+    body, html {
+      margin: 0; padding: 0;
+      width: 100vw; height: 100vh;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: white;
+      font-family: var(--font-body);
+      user-select: none;
+    }
+
+    #gameCanvas {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 1;
+    }
+
+    #camera-feed {
+      opacity: 0;
+      position: absolute;
+      pointer-events: none;
+    }
+
+    .screen {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .screen.active {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Panels & Buttons */
+    .panel {
+      background: rgba(15, 15, 30, 0.7);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 0 20px rgba(0, 0, 0, 0.5), inset 0 0 10px rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(10px);
+      border-radius: 8px;
+      padding: 20px;
+    }
+
+    button {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: white;
+      padding: 10px 20px;
+      font-family: var(--font-body);
+      font-size: 1.2rem;
+      font-weight: 600;
+      cursor: pointer;
+      backdrop-filter: blur(5px);
+      transition: all 0.2s;
+      border-radius: 4px;
+      text-transform: uppercase;
+    }
+
+    button:hover:not(:disabled) {
+      border-color: rgba(255, 255, 255, 0.8);
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+      background: rgba(255, 255, 255, 0.1);
+    }
+    
+    button:disabled {
+      opacity: 0.5; cursor: not-allowed;
+    }
+
+    /* Landing Screen */
+    .landing-title {
+      font-family: var(--font-head);
+      font-size: 5rem;
+      margin-bottom: 0.5rem;
+      animation: goldPulse 2s ease-in-out infinite;
+      text-align: center;
+    }
+
+    @keyframes goldPulse {
+      0% { text-shadow: 0 0 10px transparent; }
+      50% { text-shadow: 0 0 20px #ffd700, 0 0 40px #ffd700; }
+      100% { text-shadow: 0 0 10px transparent; }
+    }
+
+    .landing-subtitle {
+      color: #aaa;
+      font-size: 1.5rem;
+      margin-bottom: 3rem;
+      text-align: center;
+    }
+
+    .landing-buttons {
+      display: flex; gap: 20px; margin-bottom: 40px;
+    }
+
+    .gesture-preview-row {
+      display: flex; gap: 20px; flex-wrap: wrap; justify-content: center;
+    }
+
+    .gesture-card {
+      background: rgba(0,0,0,0.5);
+      border: 1px solid var(--accent);
+      padding: 15px;
+      border-radius: 8px;
+      text-align: center;
+      box-shadow: inset 0 0 10px rgba(0,0,0,0.5);
+      min-width: 100px;
+    }
+
+    .gesture-icon { font-size: 2rem; margin-bottom: 5px; }
+    .gesture-name { font-size: 1.1rem; font-weight: 600; }
+
+    /* Training Screen */
+    .training-container {
+      display: flex; width: 85%; height: 85%; max-width: 1200px; gap: 40px;
+    }
+    .training-left {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    }
+    #pip-canvas-training {
+      width: 100%; aspect-ratio: 4/3; background: #000; border: 1px solid #444; border-radius: 8px;
+      object-fit: cover;
+    }
+    .pip-label { margin-top: 10px; color: #888; letter-spacing: 2px; font-weight: 600;}
+    
+    .training-right {
+      flex: 1; display: flex; flex-direction: column; align-items: stretch;
+    }
+    .training-title { font-family: var(--font-head); text-align: center; font-size: 2rem; margin-top: 0; }
+
+    .active-gesture-display {
+      font-size: 1.5rem; text-align: center; padding: 10px; border: 1px solid currentColor; 
+      border-radius: 8px; margin-bottom: 10px; font-weight: bold;
+    }
+    .training-instructions { text-align: center; margin-bottom: 20px; color: #aaa; }
+
+    #record-btn { background: rgba(255,0,0,0.2); border-color: rgba(255,0,0,0.5); font-weight: bold;}
+    #record-btn.recording { animation: pulseRed 1s infinite; }
+    @keyframes pulseRed { 
+      0% { background: rgba(255,0,0,0.2); } 
+      50% { background: rgba(255,0,0,0.6); } 
+      100% { background: rgba(255,0,0,0.2); } 
+    }
+
+    .gesture-list { margin-top: 20px; flex-grow: 1; display: flex; flex-direction: column; gap: 10px; }
+    .gesture-row {
+      display: flex; align-items: center; padding: 10px; background: rgba(0,0,0,0.4); 
+      border: 1px solid transparent; border-radius: 4px; cursor: pointer; transition: all 0.2s;
+    }
+    .gesture-row:hover { background: rgba(255,255,255,0.05); }
+    .gesture-row.active { border-color: rgba(255,255,255,0.8); background: rgba(255,255,255,0.1); }
+    .g-name { flex: 1; font-weight: 600; }
+    .g-bar-container { width: 100px; height: 10px; background: #222; border-radius: 5px; overflow: hidden; margin: 0 10px; }
+    .g-bar { width: 0%; height: 100%; background: #4cc9f0; transition: width 0.2s; }
+    .g-count { width: 45px; text-align: right; font-weight: bold; }
+
+    #train-btn { margin-top: 20px; }
+    #train-status { text-align: center; margin-top: 10px; font-weight: bold; min-height: 1.5em; }
+
+    .live-prediction { margin-top: 20px; text-align: center; font-size: 1.2rem; min-height: 1.5em; font-weight: bold; }
+
+    /* HUD */
+    #hud {
+      position: absolute; top: 20px; left: 20px; min-width: 260px;
+    }
+    #hud > div { margin-bottom: 5px; font-size: 1.2rem; font-weight: 600;}
+    #hud-mana-container { display: flex; align-items: center; }
+    #mana-bar-bg { width: 150px; height: 12px; background: #222; margin-left: 10px; border-radius: 6px; overflow: hidden; }
+    #mana-bar-fill { width: 100%; height: 100%; background: var(--shield-1); transition: width 0.1s; }
+
+    /* Confidence bar in HUD */
+    #hud-conf-row { display: flex; align-items: center; gap: 8px; }
+    #conf-bar-wrap {
+      position: relative; width: 120px; height: 10px;
+      background: #222; border-radius: 5px; overflow: visible;
+    }
+    #conf-bar-fill { height: 100%; background: #c77dff; border-radius: 5px; transition: width 0.15s; }
+    #conf-threshold-line {
+      position: absolute; top: -3px; width: 2px; height: 16px;
+      background: #ffd700; border-radius: 1px;
+      /* left set dynamically via JS */
+    }
+    #conf-bar-label { font-size: 0.85rem; color: #aaa; }
+
+    .cooldowns { display: flex; gap: 10px; margin-top: 15px; }
+    .cd-ring { width: 30px; height: 30px; transform: rotate(-90deg); }
+    .cd-bg { fill: none; stroke: rgba(255,255,255,0.1); stroke-width: 3; }
+    .cd-fill { fill: none; stroke-width: 3; stroke-dasharray: 100, 100; stroke-dashoffset: 0; transition: stroke-dashoffset 0.1s linear; }
+
+    #pip-container {
+      position: absolute; bottom: 20px; right: 20px; width: 200px; height: 150px; 
+      border: 2px solid #444; border-radius: 8px; box-shadow: 0 0 15px rgba(0,0,0,0.8);
+      transition: border-color 0.2s, box-shadow 0.2s; background: #000;
+    }
+    #pip-canvas { width: 100%; height: 100%; border-radius: 6px; object-fit: cover; position: relative; z-index: 2; }
+    
+    #pip-container.shield-active {
+      border-color: var(--shield-1); box-shadow: 0 0 20px var(--shield-1);
+    }
+
+    /* GameOver Screen */
+    .gameover-panel { width: 540px; text-align: center; max-height: 90vh; overflow-y: auto; }
+    .gameover-panel::-webkit-scrollbar { width: 8px; }
+    .gameover-panel::-webkit-scrollbar-track { background: rgba(0,0,0,0.2); border-radius: 4px; }
+    .gameover-panel::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 4px; }
+    .gameover-panel::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.4); }
+    .gameover-title { font-family: var(--font-head); color: #ff3333; text-shadow: 0 0 15px #ff0000; font-size: 3.5rem; margin-top: 0;}
+    .stats-block { font-size: 1.5rem; margin-bottom: 20px; font-weight: bold; }
+    .spells-breakdown { display: flex; flex-direction: column; gap: 5px; text-align: left; background: rgba(0,0,0,0.3); padding: 15px; border-radius: 8px; margin-bottom: 20px; font-size: 1.1rem; }
+    
+    #confusion-section { margin-top: 15px; }
+    #confusion-section h3 { margin-bottom: 5px; color: #ccc;}
+    #confusion-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; }
+    .conf-cell { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-size: 0.9rem; background: rgba(255,255,255,0.05); font-weight: bold;}
+    .conf-header { font-weight: bold; background: transparent; color: #888;}
+
+    /* ML Metrics Panel */
+    #ml-metrics-section {
+      margin-top: 18px;
+      background: rgba(199,125,255,0.07);
+      border: 1px solid rgba(199,125,255,0.3);
+      border-radius: 10px;
+      padding: 14px 18px;
+      text-align: left;
+    }
+    #ml-metrics-section h3 {
+      margin: 0 0 10px 0;
+      font-family: var(--font-head);
+      font-size: 0.85rem;
+      letter-spacing: 2px;
+      color: #c77dff;
+      text-align: center;
+    }
+    .metric-row {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 8px;
+    }
+    .metric-label { color: #aaa; font-size: 1rem; }
+    .metric-bar-wrap { flex: 1; height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; margin: 0 12px; }
+    .metric-bar-fill { height: 100%; border-radius: 3px; transition: width 0.4s; }
+    .metric-value { font-weight: 700; font-size: 1rem; min-width: 44px; text-align: right; }
+    .metric-divider { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 8px 0; }
+    .weakest-row {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: rgba(255,80,80,0.1);
+      border: 1px solid rgba(255,80,80,0.25);
+      font-size: 0.95rem;
+    }
+    .weakest-row .w-label { color: #ff8888; font-weight: 700; }
+    .model-tag {
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: #666;
+      text-align: center;
+      letter-spacing: 1px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Background Canvas -->
+  <canvas id="gameCanvas"></canvas>
+  <video id="camera-feed" playsinline></video>
+
+  <!-- SCREEN 1: LANDING -->
+  <div id="screen-landing" class="screen active">
+    <h1 class="landing-title">ARCANE DUEL</h1>
+    <p class="landing-subtitle">Cast spells with your hands. Defend the realm.</p>
+    <div class="landing-buttons">
+      <button onclick="window.hooks.goToTraining()">BEGIN TRAINING</button>
+      <button onclick="window.hooks.goToGame()">SKIP TO BATTLE</button>
+    </div>
+    <div class="gesture-preview-row">
+      <div class="gesture-card" style="--accent: var(--fireball-1)">
+        <div class="gesture-icon">✊</div>
+        <div class="gesture-name">🔥 Fireball</div>
+      </div>
+      <div class="gesture-card" style="--accent: var(--lightning-1)">
+        <div class="gesture-icon">👆</div>
+        <div class="gesture-name">⚡ Lightning</div>
+      </div>
+      <div class="gesture-card" style="--accent: var(--shield-1)">
+        <div class="gesture-icon">🖐</div>
+        <div class="gesture-name">🛡 Shield</div>
+      </div>
+      <div class="gesture-card" style="--accent: var(--frost-1)">
+        <div class="gesture-icon">✌️</div>
+        <div class="gesture-name">❄ Frost Nova</div>
+      </div>
+      <div class="gesture-card" style="--accent: var(--vortex-1)">
+        <div class="gesture-icon">🤙</div>
+        <div class="gesture-name">🌀 Vortex</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREEN 2: TRAINING -->
+  <div id="screen-training" class="screen">
+    <div class="training-container">
+      <div class="training-left">
+        <canvas id="pip-canvas-training"></canvas>
+        <div class="pip-label">LIVE GESTURE FEED</div>
+        <!-- Dataset summary panel -->
+        <div id="dataset-summary" style="
+          margin-top: 16px; width: 100%;
+          background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1);
+          border-radius: 8px; padding: 12px 14px;
+          font-size: 0.85rem;
+        ">
+          <div style="font-family: var(--font-head); font-size:0.7rem; letter-spacing:2px; color:#4cc9f0; margin-bottom:8px;">TRAINING DATASET</div>
+          <div id="ds-fist"   style="margin-bottom:4px;display:flex;justify-content:space-between;"><span>🔥 Fireball</span> <span id="ds-c-fist"   style="color:#666;">0 samples</span></div>
+          <div id="ds-palm"  style="margin-bottom:4px;display:flex;justify-content:space-between;"><span>🛡 Shield</span>   <span id="ds-c-palm"  style="color:#666;">0 samples</span></div>
+          <div id="ds-point" style="margin-bottom:4px;display:flex;justify-content:space-between;"><span>⚡ Lightning</span> <span id="ds-c-point" style="color:#666;">0 samples</span></div>
+          <div id="ds-peace" style="margin-bottom:4px;display:flex;justify-content:space-between;"><span>❄ Frost Nova</span> <span id="ds-c-peace" style="color:#666;">0 samples</span></div>
+          <div id="ds-shaka" style="margin-bottom:4px;display:flex;justify-content:space-between;"><span>🌀 Vortex</span>   <span id="ds-c-shaka" style="color:#666;">0 samples</span></div>
+          <div style="border-top:1px solid rgba(255,255,255,0.08); margin-top:8px; padding-top:6px; display:flex; justify-content:space-between;">
+            <span style="color:#888;">Total</span>
+            <span id="ds-total" style="font-weight:700; color:#fff;">0 samples</span>
+          </div>
+          <div id="ds-balance" style="margin-top:6px; font-size:0.78rem; color:#888; text-align:center;">Balanced: —</div>
+        </div>
+      </div>
+      <div class="training-right panel">
+        <h2 class="training-title">GESTURE TRAINING</h2>
+        
+        <div class="active-gesture-display" id="active-gesture-display" style="color: var(--fireball-1);">
+          🔥 FIREBALL (Fist)
+        </div>
+        <div class="training-instructions">Hold the gesture steady and press RECORD</div>
+        
+        <button id="record-btn" onclick="window.hooks.startRecording()">◉ RECORD GESTURE</button>
+        <div id="record-status" style="text-align: center; margin-top: 5px; font-weight: bold; color: #4cc9f0; min-height: 1.2em;"></div>
+
+        <div class="gesture-list">
+          <div class="gesture-row active" onclick="window.hooks.setActiveGesture('fist')" data-key="fist">
+            <span class="g-name">🔥 Fireball (Fist)</span>
+            <div class="g-bar-container"><div class="g-bar" id="bar-fist"></div></div>
+            <span class="g-count" id="count-fist">0/20</span>
+          </div>
+          <div class="gesture-row" onclick="window.hooks.setActiveGesture('palm')" data-key="palm">
+            <span class="g-name">🛡 Shield (Open Palm)</span>
+            <div class="g-bar-container"><div class="g-bar" id="bar-palm"></div></div>
+            <span class="g-count" id="count-palm">0/20</span>
+          </div>
+          <div class="gesture-row" onclick="window.hooks.setActiveGesture('point')" data-key="point">
+            <span class="g-name">⚡ Lightning (Point)</span>
+            <div class="g-bar-container"><div class="g-bar" id="bar-point"></div></div>
+            <span class="g-count" id="count-point">0/20</span>
+          </div>
+          <div class="gesture-row" onclick="window.hooks.setActiveGesture('peace')" data-key="peace">
+            <span class="g-name">❄ Frost Nova (Peace)</span>
+            <div class="g-bar-container"><div class="g-bar" id="bar-peace"></div></div>
+            <span class="g-count" id="count-peace">0/20</span>
+          </div>
+          <div class="gesture-row" onclick="window.hooks.setActiveGesture('shaka')" data-key="shaka">
+            <span class="g-name">🌀 Vortex (Shaka)</span>
+            <div class="g-bar-container"><div class="g-bar" id="bar-shaka"></div></div>
+            <span class="g-count" id="count-shaka">0/20</span>
+          </div>
+        </div>
+        
+        <button id="train-btn" disabled onclick="window.hooks.trainModel()">TRAIN MODEL</button>
+        <div id="train-status"></div>
+
+        <div class="live-prediction" id="live-prediction">
+          Current detection: —
+        </div>
+        <button onclick="window.hooks.goToLanding()" style="margin-top:10px; font-size:1rem; padding: 5px 10px; background: transparent; border: none; text-decoration: underline;">BACK TO MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCREEN 3: GAME -->
+  <div id="screen-game" class="screen">
+    <div id="hud" class="panel">
+      <div id="hud-hp">❤️❤️❤️</div>
+      <div id="hud-mana-container">
+        MANA <div id="mana-bar-bg"><div id="mana-bar-fill"></div></div>
+      </div>
+      <div id="hud-score">SCORE: 0</div>
+      <div id="hud-wave">WAVE: 1</div>
+      <div id="hud-detection" style="font-size: 0.9rem; margin-top: 10px; color: #aaa;">GESTURE: — | SPELL: — | CONF: —%</div>
+      <!-- Confidence bar with threshold marker -->
+      <div id="hud-conf-row" style="margin-top:6px; font-size:0.8rem;">
+        <span id="conf-bar-label">CONF</span>
+        <div id="conf-bar-wrap">
+          <div id="conf-bar-fill" style="width:0%"></div>
+          <div id="conf-threshold-line" style="left:60%"></div>
+        </div>
+        <span id="conf-pct-label" style="font-size:0.8rem;color:#aaa;">—%</span>
+      </div>
+      
+      <div class="cooldowns">
+        <svg viewBox="0 0 36 36" class="cd-ring" id="cd-fireball"><path class="cd-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /><path class="cd-fill" stroke="var(--fireball-1)" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /></svg>
+        <svg viewBox="0 0 36 36" class="cd-ring" id="cd-lightning"><path class="cd-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /><path class="cd-fill" stroke="var(--lightning-1)" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /></svg>
+        <svg viewBox="0 0 36 36" class="cd-ring" id="cd-shield"><path class="cd-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /><path class="cd-fill" stroke="var(--shield-1)" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /></svg>
+        <svg viewBox="0 0 36 36" class="cd-ring" id="cd-peace"><path class="cd-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /><path class="cd-fill" stroke="var(--frost-1)" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /></svg>
+        <svg viewBox="0 0 36 36" class="cd-ring" id="cd-shaka"><path class="cd-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /><path class="cd-fill" stroke="var(--vortex-1)" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" /></svg>
+      </div>
+    </div>
+
+    <div id="pip-container">
+      <div class="pip-label" style="font-size: 12px; position:absolute; top:-20px; left:0; text-shadow:0 0 2px black;">GESTURE VISION</div>
+      <canvas id="pip-canvas"></canvas>
+    </div>
+  </div>
+
+  <!-- SCREEN 4: GAMEOVER -->
+  <div id="screen-gameover" class="screen">
+    <div class="panel gameover-panel">
+      <h1 class="gameover-title">REALM FALLEN</h1>
+      <div class="stats-block" id="go-stats">
+        <div>FINAL SCORE: <span id="go-score">0</span></div>
+        <div>WAVE REACHED: <span id="go-wave">1</span></div>
+      </div>
+      
+      <div class="spells-breakdown" id="go-spells">
+        <!-- Populated via JS -->
+      </div>
+
+      <!-- ML METRICS PANEL -->
+      <div id="ml-metrics-section" style="display:none;">
+        <h3>🧠 ML EVALUATION METRICS</h3>
+        <div class="metric-row">
+          <span class="metric-label">Accuracy</span>
+          <div class="metric-bar-wrap"><div class="metric-bar-fill" id="mbar-accuracy" style="background:#4cc9f0;"></div></div>
+          <span class="metric-value" id="mval-accuracy">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Precision</span>
+          <div class="metric-bar-wrap"><div class="metric-bar-fill" id="mbar-precision" style="background:#c77dff;"></div></div>
+          <span class="metric-value" id="mval-precision">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Recall</span>
+          <div class="metric-bar-wrap"><div class="metric-bar-fill" id="mbar-recall" style="background:#ff9500;"></div></div>
+          <span class="metric-value" id="mval-recall">—</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">F1 Score</span>
+          <div class="metric-bar-wrap"><div class="metric-bar-fill" id="mbar-f1" style="background:#7df9ff;"></div></div>
+          <span class="metric-value" id="mval-f1">—</span>
+        </div>
+        <hr class="metric-divider">
+        <div id="ml-weakest-row" class="weakest-row" style="display:none;">
+          ⚠️ Weakest Gesture: <span class="w-label" id="wk-name">—</span>
+          &nbsp;·&nbsp; Recall: <span id="wk-recall">—</span>
+          &nbsp;·&nbsp; <em style="color:#888;">Suggest retraining</em>
+        </div>
+        <div class="model-tag" id="model-tag">Weighted KNN · K=15 · Threshold=60% · Temporal Window=12</div>
+      </div>
+      
+      <div id="confusion-section" style="display:none;">
+        <h3>GESTURE CONFUSION LOG</h3>
+        <div id="confusion-grid">
+           <!-- Populated via JS -->
+        </div>
+      </div>
+      
+      <div class="landing-buttons" style="margin-top: 30px; justify-content: center;">
+        <button onclick="window.hooks.playAgain()">PLAY AGAIN</button>
+        <button onclick="window.hooks.goToTraining()">RETRAIN</button>
+      </div>
+      <button onclick="window.hooks.goToLanding()" style="font-size:1rem; padding: 5px 10px; background: transparent; border: none; text-decoration: underline;">MAIN MENU</button>
+    </div>
+  </div>
+
+  <!-- Debug Fallback -->
+  <div id="debug-spells" style="display:none; position:fixed; bottom:10px; left:50%; transform:translateX(-50%); z-index:100; gap:10px;">
+    <button onclick="window.hooks.debugCastSpell('fireball')">Fireball</button>
+    <button onclick="window.hooks.debugCastSpell('lightning')">Lightning</button>
+    <button onclick="window.hooks.debugCastSpell('shield')">Shield</button>
+    <button onclick="window.hooks.debugCastSpell('frost')">Frost Nova</button>
+    <button onclick="window.hooks.debugCastSpell('vortex')">Vortex</button>
+  </div>
+
+  <!-- ═══ ML DEBUG TOGGLE BUTTON ═══ -->
+  <button id="ml-debug-toggle" onclick="(function(){
+    const p = document.getElementById('ml-debug-panel');
+    const isHidden = p.style.display === 'none' || p.style.display === '';
+    p.style.display = isHidden ? 'block' : 'none';
+  })()" style="
+    position:fixed; bottom:16px; left:16px; z-index:10000;
+    font-size:0.85rem; padding:6px 14px;
+    background:rgba(15,15,30,0.75); border:1px solid rgba(199,125,255,0.4);
+    color:#c77dff; font-family:'Rajdhani',sans-serif; font-weight:600;
+    backdrop-filter:blur(10px); border-radius:6px; cursor:pointer;
+    transition:all 0.2s; letter-spacing:1px; text-transform:uppercase;
+  ">🧠 ML DEBUG</button>
+
+  <!-- ═══ ML DEBUG PANEL ═══ -->
+  <div id="ml-debug-panel" style="
+    display:none; position:fixed; bottom:56px; left:16px; z-index:9999;
+    width:280px; background:rgba(10,10,26,0.88);
+    border:1px solid rgba(199,125,255,0.35);
+    box-shadow:0 0 24px rgba(0,0,0,0.7), inset 0 0 12px rgba(199,125,255,0.04);
+    backdrop-filter:blur(14px); border-radius:10px;
+    padding:14px 16px 16px; font-family:'Rajdhani',sans-serif;
+    color:#ddd; font-size:0.9rem; line-height:1.5;
+  ">
+    <div style="font-family:'Cinzel Decorative',serif;font-size:0.75rem;letter-spacing:3px;color:#c77dff;margin-bottom:10px;text-transform:uppercase;">ML Debug</div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+      <span style="color:#888;">Prediction</span>
+      <span id="mld-gesture" style="font-weight:700;color:#fff;">—</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+      <span style="color:#888;">Confidence</span>
+      <span id="mld-confidence" style="font-weight:700;color:#fff;">—</span>
+    </div>
+    <div style="border-top:1px solid rgba(255,255,255,0.08);margin-bottom:8px;"></div>
+    <div style="color:#888;font-size:0.78rem;letter-spacing:1px;margin-bottom:6px;">TOP PREDICTIONS</div>
+    <div id="mld-no-model" style="color:#666;font-size:0.82rem;margin-bottom:6px;">No model trained</div>
+    <div id="mld-topk" style="display:none;margin-bottom:4px;"></div>
+    <div style="border-top:1px solid rgba(255,255,255,0.08);margin:8px 0;"></div>
+    <div style="color:#888;font-size:0.78rem;letter-spacing:1px;margin-bottom:4px;">FEATURE VECTOR [18]</div>
+    <div id="mld-features" style="font-size:0.72rem;color:#aaa;white-space:nowrap;overflow-x:auto;max-width:100%;padding-bottom:2px;scrollbar-width:thin;scrollbar-color:rgba(199,125,255,0.3) transparent;">—</div>
+    <div style="border-top:1px solid rgba(255,255,255,0.08);margin:8px 0;"></div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+      <span style="color:#888;">Stability</span>
+      <span id="mld-stability" style="color:#fff;">—</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;margin-bottom:2px;">
+      <span style="color:#888;">K</span>
+      <span id="mld-k" style="color:#fff;">3</span>
+    </div>
+    <div style="display:flex;justify-content:space-between;">
+      <span style="color:#888;">Samples</span>
+      <span id="mld-samples" style="color:#fff;">0</span>
+    </div>
+  </div>
+
+  <script>
+    const _MLD_COLORS = {
+      fist:"#ff6b35", palm:"#4cc9f0", point:"#7df9ff",
+      peace:"#caf0f8", shaka:"#c77dff", unknown:"#555"
+    };
+    const _MLD_NAMES = {
+      fist:"FIREBALL", palm:"SHIELD", point:"LIGHTNING",
+      peace:"FROST NOVA", shaka:"VORTEX", unknown:"UNKNOWN"
+    };
+
+    window.updateMLDebug = function({ gesture, confidence, topK, features, stability, k, samples }) {
+      const gestEl = document.getElementById("mld-gesture");
+      gestEl.textContent = _MLD_NAMES[gesture] || (gesture ? gesture.toUpperCase() : "—");
+      gestEl.style.color = _MLD_COLORS[gesture] || "#fff";
+      document.getElementById("mld-confidence").textContent =
+        (confidence != null) ? (confidence * 100).toFixed(1) + "%" : "—";
+
+      const noModel = document.getElementById("mld-no-model");
+      const topKEl  = document.getElementById("mld-topk");
+      if (!topK || topK.length === 0) {
+        noModel.style.display = "block";
+        topKEl.style.display  = "none";
+      } else {
+        noModel.style.display = "none";
+        topKEl.style.display  = "block";
+        const ORDER = ["fist","palm","point","peace","shaka"];
+        const confMap = {};
+        topK.forEach(t => confMap[t.label] = t.confidence);
+        topKEl.innerHTML = ORDER.map(key => {
+          const conf = confMap[key] || 0;
+          const pct  = (conf * 100).toFixed(1);
+          const col  = _MLD_COLORS[key];
+          return `<div style="margin-bottom:5px;">
+            <div style="display:flex;justify-content:space-between;font-size:0.78rem;margin-bottom:2px;">
+              <span style="color:${col};font-weight:600;">${_MLD_NAMES[key]}</span>
+              <span style="color:#aaa;">${pct}%</span>
+            </div>
+            <div style="height:4px;background:rgba(255,255,255,0.08);border-radius:2px;">
+              <div style="height:100%;width:${pct}%;max-width:100%;background:${col};border-radius:2px;transition:width 0.15s;"></div>
+            </div></div>`;
+        }).join("");
+      }
+
+      const featEl = document.getElementById("mld-features");
+      featEl.textContent = (features && features.length)
+        ? features.map(v => v.toFixed(2)).join(", ")
+        : "—";
+
+      document.getElementById("mld-stability").textContent =
+        (stability != null) ? stability.toFixed(2) : "—";
+      document.getElementById("mld-k").textContent = k != null ? k : 3;
+      document.getElementById("mld-samples").textContent = samples != null ? samples : 0;
+    };
+  </script>
+
+  <script>
+    // ==========================================
+    // UI HOOKS INTERFACE
+    // ==========================================
+    window.hooks = {
+      goToTraining: () => switchScreen('screen-training'),
+      goToGame: () => switchScreen('screen-game'),
+      goToLanding: () => switchScreen('screen-landing'),
+      goToGameOver: () => switchScreen('screen-gameover'),
+      startRecording: () => {}, // logic overrides this
+      setActiveGesture: (key) => {}, // Logic overrides this (UI wraps it below)
+      trainModel: () => {}, // logic overrides this
+      playAgain: () => {}, // logic overrides this
+      debugCastSpell: (key) => {}, // logic overrides this
+      drawTrainingPip: (canvas) => {}, // logic overrides this
+      renderFrame: (ctx, canvas) => {}, // logic overrides this
+      
+      populateGameOver: (stats) => {
+        document.getElementById('go-score').innerText = stats.score || 0;
+        document.getElementById('go-wave').innerText = stats.wave || 1;
+        const spellsDiv = document.getElementById('go-spells');
+        spellsDiv.innerHTML = '';
+        if(stats.spells) {
+          for(const [name, count] of Object.entries(stats.spells)) {
+            spellsDiv.innerHTML += `<div>${name}: ${count} casts</div>`;
+          }
+        }
+      },
+      populateMLMetrics: (metrics, mode) => {
+        const section = document.getElementById('ml-metrics-section');
+        section.style.display = 'block';
+
+        // Update model tag to show which classifier was used
+        const modelTag = document.getElementById('model-tag');
+        if (modelTag) {
+          modelTag.innerText = mode === 'knn'
+            ? 'Weighted KNN · K=15 · Threshold=60% · Temporal Window=12'
+            : 'Rule-Based Classifier · Threshold=60% · Temporal Window=12 · (Train model for KNN)';
+        }
+
+        // If no gestures were logged yet, show a note instead of zeroes
+        if (!metrics || metrics.total === 0) {
+          ['accuracy','precision','recall','f1'].forEach(k => {
+            const bar = document.getElementById(`mbar-${k}`);
+            const val = document.getElementById(`mval-${k}`);
+            if (bar) bar.style.width = '0%';
+            if (val) val.innerText = 'N/A';
+          });
+          const wRow = document.getElementById('ml-weakest-row');
+          if (wRow) wRow.style.display = 'none';
+          return;
+        }
+
+        const fmt = v => (v * 100).toFixed(1) + '%';
+        const setMetric = (key, val) => {
+          const pct = Math.max(0, Math.min(100, val * 100));
+          document.getElementById(`mbar-${key}`).style.width = pct + '%';
+          document.getElementById(`mval-${key}`).innerText = fmt(val);
+        };
+
+        setMetric('accuracy',  metrics.accuracy);
+        setMetric('precision', metrics.precision);
+        setMetric('recall',    metrics.recall);
+        setMetric('f1',        metrics.f1);
+
+        // Weakest gesture callout
+        if (metrics.weakest && metrics.weakest.support > 0) {
+          const wRow = document.getElementById('ml-weakest-row');
+          wRow.style.display = 'block';
+          const spellEmoji = { fist:'🔥', palm:'🛡', point:'⚡', peace:'❄', shaka:'🌀' };
+          document.getElementById('wk-name').innerText =
+            (spellEmoji[metrics.weakest.key] || '') + ' ' +
+            metrics.weakest.key.charAt(0).toUpperCase() + metrics.weakest.key.slice(1);
+          document.getElementById('wk-recall').innerText = fmt(metrics.weakest.recall);
+        }
+      },
+      populateConfusionGrid: (matrix) => {
+        const section = document.getElementById('confusion-section');
+        section.style.display = 'block';
+        const grid = document.getElementById('confusion-grid');
+        grid.innerHTML = '<div class="conf-cell conf-header"></div>' + 
+          ['Fist','Palm','Point','Peace','Shaka'].map(n => `<div class="conf-cell conf-header" title="${n}">${n.substring(0,3)}</div>`).join('');
+        
+        const names = ['Fist','Palm','Point','Peace','Shaka'];
+        for(let r=0; r<5; r++) {
+          grid.innerHTML += `<div class="conf-cell conf-header" title="${names[r]}">${names[r].substring(0,3)}</div>`;
+          for(let c=0; c<5; c++) {
+            const val = matrix[r][c] || 0;
+            const opacity = Math.min(1, val * 0.1); 
+            grid.innerHTML += `<div class="conf-cell" style="background: rgba(199, 125, 255, ${opacity})">${val}</div>`;
+          }
+        }
+      }
+    };
+
+    // ==========================================
+    // UI STATE MANAGEMENT
+    // ==========================================
+    function switchScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+    }
+
+    const originalSetActiveGesture = window.hooks.setActiveGesture;
+    window.hooks.setActiveGesture = function(key) {
+      document.querySelectorAll('.gesture-row').forEach(r => r.classList.remove('active'));
+      const row = document.querySelector(`.gesture-row[data-key="${key}"]`);
+      if(row) row.classList.add('active');
+      
+      const display = document.getElementById('active-gesture-display');
+      const spellsInfo = {
+        'fist': { text: '🔥 FIREBALL (Fist)', color: 'var(--fireball-1)' },
+        'palm': { text: '🛡 SHIELD (Open Palm)', color: 'var(--shield-1)' },
+        'point': { text: '⚡ LIGHTNING (Point)', color: 'var(--lightning-1)' },
+        'peace': { text: '❄ FROST NOVA (Peace)', color: 'var(--frost-1)' },
+        'shaka': { text: '🌀 VORTEX (Shaka)', color: 'var(--vortex-1)' }
+      };
+      if(spellsInfo[key]) {
+        display.innerText = spellsInfo[key].text;
+        display.style.color = spellsInfo[key].color;
+      }
+      
+      originalSetActiveGesture(key);
+    };
+
+    window.updateHUD = function(state) {
+      document.getElementById('hud-hp').innerText = '❤️'.repeat(state.hp || 0);
+      const manaPercent = state.maxMana ? Math.max(0, Math.min(100, (state.mana / state.maxMana) * 100)) : 0;
+      document.getElementById('mana-bar-fill').style.width = manaPercent + '%';
+      document.getElementById('hud-score').innerText = `SCORE: ${state.score || 0}`;
+      document.getElementById('hud-wave').innerText = `WAVE: ${state.wave || 1}`;
+      document.getElementById('hud-detection').innerText = `GESTURE: ${state.gesture || '—'} | SPELL: ${state.spell || '—'} | CONF: ${state.confidence || '—'}%`;
+
+      // Update confidence bar
+      const conf = state.confidence ? state.confidence / 100 : 0;
+      const confPct = Math.max(0, Math.min(100, conf * 100));
+      const fill = document.getElementById('conf-bar-fill');
+      const pctLabel = document.getElementById('conf-pct-label');
+      if (fill) {
+        fill.style.width = confPct + '%';
+        fill.style.background = conf >= 0.6 ? '#c77dff' : '#ff4444';
+      }
+      if (pctLabel) pctLabel.innerText = (state.confidence || '—') + '%';
+    };
+
+    window.updatePredictionDisplay = function(label, confidence) {
+      const el = document.getElementById('live-prediction');
+      if (label) {
+        el.innerText = `Current detection: ${label} (${confidence}%)`;
+      } else {
+        el.innerText = `Current detection: —`;
+      }
+      
+      const spellColors = {
+        'Fist': 'var(--fireball-1)', 'Palm': 'var(--shield-1)', 
+        'Point': 'var(--lightning-1)', 'Peace': 'var(--frost-1)', 'Shaka': 'var(--vortex-1)'
+      };
+      el.style.color = spellColors[label] || 'white';
+    };
+
+    window.updatePipBorder = function(color) {
+      document.getElementById('pip-container').style.borderColor = color || '#444';
+      if(color && color !== '#444') {
+        document.getElementById('pip-container').style.boxShadow = `0 0 15px ${color}`;
+      } else {
+        document.getElementById('pip-container').style.boxShadow = `0 0 15px rgba(0,0,0,0.8)`;
+      }
+    };
+
+    window.updateTrainingProgress = function(gesture, count, total) {
+      const bar = document.getElementById(`bar-${gesture}`);
+      const countEl = document.getElementById(`count-${gesture}`);
+      if(bar && countEl) {
+        bar.style.width = Math.min(100, (count / total) * 100) + '%';
+        countEl.innerText = `${count}/${total}`;
+      }
+      // Update dataset summary panel
+      const dsEl = document.getElementById(`ds-c-${gesture}`);
+      if (dsEl) {
+        dsEl.innerText = count + ' samples';
+        dsEl.style.color = count >= total ? '#4cc9f0' : count >= 10 ? '#ffd700' : '#888';
+      }
+      // Recompute totals
+      const keys = ['fist','palm','point','peace','shaka'];
+      let grandTotal = 0;
+      const counts = [];
+      keys.forEach(k => {
+        const el = document.getElementById(`ds-c-${k}`);
+        const n = el ? parseInt(el.innerText) || 0 : 0;
+        counts.push(n); grandTotal += n;
+      });
+      const totalEl = document.getElementById('ds-total');
+      if (totalEl) totalEl.innerText = grandTotal + ' samples';
+      // Balance check
+      const balEl = document.getElementById('ds-balance');
+      if (balEl && grandTotal > 0) {
+        const maxC = Math.max(...counts), minC = Math.min(...counts);
+        const isBalanced = (maxC - minC) <= 2;
+        balEl.innerText = isBalanced ? '✅ Dataset Balanced' : `⚠️ Imbalanced — max diff: ${maxC - minC} samples`;
+        balEl.style.color = isBalanced ? '#4cc9f0' : '#ff9500';
+      }
+    };
+
+    window.setTrainButtonEnabled = function(enabled) {
+      document.getElementById('train-btn').disabled = !enabled;
+    };
+
+    window.showTrainingComplete = function(sampleCount) {
+      const status = document.getElementById('train-status');
+      status.innerText = `✅ Model Trained! ${sampleCount} samples loaded.`;
+      status.style.color = '#4cc9f0';
+    };
+
+    window.showRecordingState = function(active) {
+      const btn = document.getElementById('record-btn');
+      const status = document.getElementById('record-status');
+      if(active) {
+        btn.classList.add('recording');
+        btn.innerText = '● RECORDING...';
+        status.innerText = '';
+      } else {
+        btn.classList.remove('recording');
+        btn.innerText = '◉ RECORD GESTURE';
+        status.innerText = '✓ Recorded!';
+        setTimeout(() => { if(status.innerText === '✓ Recorded!') status.innerText = ''; }, 2000);
+      }
+    };
+
+    window.setCooldownProgress = function(spellKey, fraction) {
+      const ringMap = {
+        'fireball': 'cd-fireball', 'lightning': 'cd-lightning',
+        'shield': 'cd-shield', 'frost': 'cd-peace', 'vortex': 'cd-shaka'
+      };
+      const ring = document.getElementById(ringMap[spellKey]);
+      if(ring) {
+        const fill = ring.querySelector('.cd-fill');
+        fill.style.strokeDashoffset = 100 - (fraction * 100);
+      }
+    };
+
+    // ==========================================
+    // CANVAS VISUAL SYSTEMS
+    // ==========================================
+    window.drawStarField = function(ctx, stars, dt) {
+      const w = ctx.canvas.width;
+      const h = ctx.canvas.height;
+      
+      const grad = ctx.createRadialGradient(w/2, h/2, 0, w/2, h/2, Math.max(w, h));
+      grad.addColorStop(0, 'rgba(40, 20, 60, 0.4)');
+      grad.addColorStop(1, 'rgba(10, 10, 26, 0.8)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.fillStyle = 'white';
+      const time = Date.now() / 1000;
+      for(let i = 0; i < stars.length; i++) {
+        let s = stars[i];
+        s.x -= s.speed * dt;
+        if(s.x < 0) s.x += w;
+        
+        ctx.globalAlpha = 0.3 + 0.4 * Math.sin(time + s.phase);
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+    };
+
+    window.drawPlayerWizard = function(ctx, x, y, spellColor, iscasting, floatOffset) {
+      ctx.save();
+      ctx.translate(x, y + floatOffset);
+      
+      const time = Date.now() / 200;
+
+      // Magical Aura
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = spellColor || '#9d4edd';
+      ctx.fillStyle = 'rgba(157, 78, 221, 0.1)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 40 + Math.sin(time) * 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      if(iscasting) {
+        ctx.globalAlpha = 0.6 + 0.4 * Math.sin(Date.now()/50);
+        const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, 60);
+        grad.addColorStop(0, spellColor || 'white');
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 60, 0, Math.PI*2);
+        ctx.fill();
+        ctx.scale(1.05, 1.05);
+        ctx.globalAlpha = 1.0;
+      }
+
+      // Cape (flowing)
+      ctx.fillStyle = '#3c096c';
+      ctx.beginPath();
+      ctx.moveTo(-10, -5);
+      ctx.quadraticCurveTo(-25, 15, -30 + Math.sin(time) * 5, 35);
+      ctx.lineTo(-5, 30);
+      ctx.closePath();
+      ctx.fill();
+
+      // Robed body (more detailed)
+      const bodyGrad = ctx.createLinearGradient(0, -10, 0, 30);
+      bodyGrad.addColorStop(0, '#240046');
+      bodyGrad.addColorStop(1, '#10002b');
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.moveTo(-15, 30);
+      ctx.quadraticCurveTo(0, 35, 15, 30);
+      ctx.lineTo(10, -10);
+      ctx.lineTo(-10, -10);
+      ctx.closePath();
+      ctx.fill();
+      
+      // Trim
+      ctx.strokeStyle = '#e0aaff';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Glowing runes on robe
+      ctx.fillStyle = '#e0aaff';
+      ctx.shadowBlur = 10;
+      ctx.shadowColor = '#e0aaff';
+      ctx.font = '10px "Cinzel Decorative"';
+      ctx.fillText("✦", -4, 5);
+      ctx.fillText("✧", -3, 18);
+
+      // Hat
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#10002b';
+      ctx.beginPath();
+      // Brim
+      ctx.ellipse(0, -10, 20, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#e0aaff';
+      ctx.stroke();
+      // Cone
+      ctx.beginPath();
+      ctx.moveTo(-12, -12);
+      ctx.quadraticCurveTo(0, -30, 5, -45);
+      ctx.quadraticCurveTo(5, -20, 12, -12);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing Eyes
+      ctx.shadowBlur = 15;
+      ctx.shadowColor = spellColor || '#00ffff';
+      ctx.fillStyle = spellColor || '#00ffff';
+      ctx.beginPath();
+      ctx.arc(-4, -6, 2, 0, Math.PI*2);
+      ctx.arc(4, -6, 2, 0, Math.PI*2);
+      ctx.fill();
+
+      // Elaborate Staff
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#432818';
+      ctx.lineWidth = 4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-22, -15);
+      ctx.lineTo(-18, 35);
+      ctx.stroke();
+      
+      // Staff wrapping
+      ctx.strokeStyle = '#99582a';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for(let i=0; i<5; i++) {
+        ctx.moveTo(-22, -5 + i*8);
+        ctx.lineTo(-19, -2 + i*8);
+      }
+      ctx.stroke();
+
+      // Orb holder
+      ctx.fillStyle = '#bb9457';
+      ctx.beginPath();
+      ctx.moveTo(-25, -15);
+      ctx.lineTo(-19, -15);
+      ctx.lineTo(-22, -20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glowing Orb
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = spellColor || '#fff';
+      ctx.fillStyle = spellColor || '#fff';
+      ctx.beginPath();
+      ctx.arc(-22, -22, 7 + Math.sin(time * 2) * 1, 0, Math.PI*2);
+      ctx.fill();
+      
+      // Inner orb core
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-22, -22, 3, 0, Math.PI*2);
+      ctx.fill();
+      
+      ctx.restore();
+    };
+
+    window.drawEnemy = function(ctx, enemy) {
+      ctx.save();
+      ctx.translate(enemy.x, enemy.y);
+      
+      const time = Date.now() / 150 + enemy.x; // offset by x for distinct animations
+      const wColor = enemy.waveColor || 'red';
+      
+      ctx.shadowColor = wColor;
+      ctx.shadowBlur = 15;
+      
+      if(enemy.type === 'grunt') {
+        // Shadowy floating skull/specter
+        ctx.fillStyle = '#1a1a1a';
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 2;
+
+        ctx.beginPath();
+        // Spiky blob
+        for(let i = 0; i < 10; i++) {
+          let angle = i * Math.PI / 5;
+          let r = 16 + Math.sin(time + i) * 3;
+          let px = Math.cos(angle) * r;
+          let py = Math.sin(angle) * r;
+          if(i===0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing scary eyes
+        ctx.fillStyle = wColor;
+        ctx.shadowBlur = 20;
+        ctx.beginPath();
+        ctx.ellipse(-6, -4, 4, 6, 0.2, 0, Math.PI*2);
+        ctx.ellipse(6, -4, 4, 6, -0.2, 0, Math.PI*2);
+        ctx.fill();
+
+        // Jagged mouth
+        ctx.beginPath();
+        ctx.moveTo(-8, 6);
+        ctx.lineTo(-4, 10);
+        ctx.lineTo(0, 6);
+        ctx.lineTo(4, 10);
+        ctx.lineTo(8, 6);
+        ctx.strokeStyle = wColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+      } else if(enemy.type === 'tank') {
+        // Hulking armored golem
+        ctx.fillStyle = '#222';
+        ctx.strokeStyle = wColor;
+        ctx.lineWidth = 3;
+
+        // Shoulders
+        ctx.beginPath();
+        ctx.moveTo(-22, -10);
+        ctx.quadraticCurveTo(0, -25, 22, -10);
+        ctx.lineTo(15, 10);
+        ctx.lineTo(-15, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Core / chest
+        ctx.beginPath();
+        ctx.moveTo(-15, 10);
+        ctx.lineTo(15, 10);
+        ctx.lineTo(10, 25);
+        ctx.lineTo(-10, 25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glowing core
+        ctx.fillStyle = wColor;
+        ctx.beginPath();
+        ctx.arc(0, 5, 6 + Math.sin(time) * 2, 0, Math.PI*2);
+        ctx.fill();
+
+        // Small head
+        ctx.beginPath();
+        ctx.arc(0, -20, 8, 0, Math.PI*2);
+        ctx.fillStyle = '#111';
+        ctx.fill();
+        ctx.stroke();
+
+        // Single Cyclops eye
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(0, -20, 3, 0, Math.PI*2);
+        ctx.fill();
+
+      } else if(enemy.type === 'runner') {
+        // Creepy multi-legged insect/spider
+        ctx.fillStyle = '#111';
+        ctx.strokeStyle = wColor;
+        ctx.lineWidth = 2;
+
+        // Legs (animated)
+        for(let i=0; i<4; i++) {
+          let yOff = -6 + i*4;
+          let legSwing = Math.sin(time * 2 + i) * 5;
+          ctx.beginPath();
+          ctx.moveTo(0, yOff);
+          ctx.lineTo(15 + legSwing, yOff - 5);
+          ctx.lineTo(20 + legSwing, yOff + 10);
+          ctx.stroke();
+          
+          ctx.beginPath();
+          ctx.moveTo(0, yOff);
+          ctx.lineTo(-15 - legSwing, yOff - 5);
+          ctx.lineTo(-20 - legSwing, yOff + 10);
+          ctx.stroke();
+        }
+
+        // Body
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 6, 12, 0, 0, Math.PI*2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Mandibles
+        ctx.beginPath();
+        ctx.moveTo(-4, -10);
+        ctx.lineTo(-6, -18);
+        ctx.lineTo(-2, -14);
+        ctx.moveTo(4, -10);
+        ctx.lineTo(6, -18);
+        ctx.lineTo(2, -14);
+        ctx.stroke();
+
+        // Multiple glowing eyes
+        ctx.fillStyle = wColor;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(-2, -6, 2, 0, Math.PI*2);
+        ctx.arc(2, -6, 2, 0, Math.PI*2);
+        ctx.arc(-4, -2, 1.5, 0, Math.PI*2);
+        ctx.arc(4, -2, 1.5, 0, Math.PI*2);
+        ctx.fill();
+
+      } else {
+        // Fallback generic dark entity
+        ctx.fillStyle = '#000';
+        ctx.strokeStyle = wColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12 + Math.sin(time)*2, 0, Math.PI*2);
+        ctx.fill(); ctx.stroke();
+      }
+
+      if(enemy.frozen) {
+        ctx.fillStyle = 'rgba(144, 224, 239, 0.4)';
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#90e0ef';
+        // Ice block shape
+        ctx.beginPath();
+        ctx.moveTo(-20, -25);
+        ctx.lineTo(22, -22);
+        ctx.lineTo(25, 20);
+        ctx.lineTo(-18, 25);
+        ctx.closePath();
+        ctx.fill();
+        // Ice highlights
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-15, -15);
+        ctx.lineTo(-15, 10);
+        ctx.stroke();
+      }
+
+      ctx.shadowBlur = 0;
+      const hpW = (enemy.size || 15) * 2;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(-hpW/2, - (enemy.size || 15) - 15, hpW, 4);
+      const pct = Math.max(0, enemy.hp / enemy.maxHp);
+      const grad = ctx.createLinearGradient(-hpW/2, 0, hpW/2, 0);
+      grad.addColorStop(0, '#ff0000');
+      grad.addColorStop(0.5, '#ffff00');
+      grad.addColorStop(1, '#00ff00');
+      ctx.fillStyle = grad;
+      ctx.fillRect(-hpW/2, - (enemy.size || 15) - 15, hpW * pct, 4);
+
+      ctx.restore();
+    };
+
+    window.drawProjectile = function(ctx, projectile) {
+      ctx.save();
+      ctx.translate(projectile.x, projectile.y);
+      
+      if(projectile.spellKey === 'fireball') {
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = '#ff6b35';
+        ctx.fillStyle = '#ff6b35';
+        ctx.beginPath(); ctx.arc(0, 0, projectile.radius, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#ff9500';
+        ctx.beginPath(); ctx.arc(0, 0, projectile.radius * 0.6, 0, Math.PI*2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(0, 0, projectile.radius * 0.3, 0, Math.PI*2); ctx.fill();
+      } else if(projectile.spellKey === 'lightning') {
+        ctx.shadowBlur = 15;
+        ctx.shadowColor = '#7df9ff';
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, projectile.radius*2, projectile.radius*0.4, 0, 0, Math.PI*2);
+        ctx.fill();
+      } else if(projectile.spellKey === 'frost') {
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = '#caf0f8';
+        ctx.fillStyle = '#caf0f8';
+        ctx.beginPath();
+        ctx.moveTo(0, -projectile.radius); ctx.lineTo(projectile.radius*0.5, 0);
+        ctx.lineTo(0, projectile.radius); ctx.lineTo(-projectile.radius*0.5, 0); ctx.closePath();
+        ctx.fill();
+      }
+      
+      ctx.restore();
+    };
+
+    window.drawShieldEffect = function(ctx, x, y, active, pulsePhase) {
+      if(!active) return;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = 'rgba(76,201,240,0.15)';
+      ctx.strokeStyle = '#4cc9f0';
+      ctx.lineWidth = 2;
+      const alpha = 0.1 + 0.2 * Math.sin(pulsePhase || (Date.now()/200));
+      ctx.globalAlpha = alpha;
+      
+      ctx.beginPath();
+      for(let i=0; i<6; i++) {
+        let angle = i * Math.PI / 3;
+        let px = Math.cos(angle) * 70;
+        let py = Math.sin(angle) * 70;
+        if(i===0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    };
+
+    window.drawVortexEffect = function(ctx, cx, cy, active, rotation) {
+      if(!active) return;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation || (Date.now() / 500));
+      
+      ctx.strokeStyle = '#c77dff';
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#c77dff';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 100, 0, Math.PI*2);
+      ctx.stroke();
+      
+      ctx.lineWidth = 2;
+      for(let i=0; i<12; i++) {
+        ctx.rotate(Math.PI*2 / 12);
+        ctx.beginPath();
+        ctx.moveTo(80, 0);
+        ctx.lineTo(100, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    window.drawFloatingTexts = function(ctx, floatingTexts) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.font = 'bold 20px "Rajdhani", sans-serif';
+      for(const ft of floatingTexts) {
+        ctx.globalAlpha = ft.alpha;
+        ctx.fillStyle = ft.color || '#fff';
+        ctx.fillText(ft.text, ft.x, ft.y);
+      }
+      ctx.restore();
+    };
+
+    window.drawWaveAnnouncement = function(ctx, text, alpha) {
+      if(alpha <= 0) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const cw = ctx.canvas.width;
+      const ch = ctx.canvas.height;
+      
+      ctx.font = 'bold 80px "Cinzel Decorative", serif';
+      ctx.fillStyle = '#ffd700';
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#ff6b35';
+      ctx.fillText(text, cw/2, ch/2 - 20);
+      
+      ctx.font = '30px "Rajdhani", sans-serif';
+      ctx.fillStyle = '#fff';
+      ctx.shadowBlur = 0;
+      ctx.fillText("The horde grows stronger...", cw/2, ch/2 + 40);
+      ctx.restore();
+    };
+
+    window.drawScreenFlash = function(ctx, color, alpha) {
+      if(alpha <= 0) return;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.restore();
+    };
+
+    // ==========================================
+    // ANIMATION LOOP & INIT
+    // ==========================================
+    let canvas, ctx;
+    let stars = [];
+    let lastTime = 0;
+
+    function initUI() {
+      canvas = document.getElementById('gameCanvas');
+      ctx = canvas.getContext('2d');
+      
+      function resize() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener('resize', resize);
+      resize();
+      
+      for(let i=0; i<200; i++) {
+        stars.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          size: Math.random() * 2 + 0.5,
+          speed: Math.random() * 50 + 10,
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+      
+      lastTime = Date.now();
+      requestAnimationFrame(uiLoop);
+
+      if(window.location.search.includes('debug=true')) {
+        document.getElementById('debug-spells').style.display = 'flex';
+      }
+    }
+
+    function uiLoop() {
+      const now = Date.now();
+      const dt = (now - lastTime) / 1000;
+      lastTime = now;
+      
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      window.drawStarField(ctx, stars, dt);
+      
+      if(window.hooks && window.hooks.renderFrame) {
+        window.hooks.renderFrame(ctx, canvas);
+      }
+      
+      const pipCanvas = document.getElementById('pip-canvas-training');
+      if(pipCanvas && document.getElementById('screen-training').classList.contains('active')) {
+        if(window.hooks && window.hooks.drawTrainingPip) {
+          window.hooks.drawTrainingPip(pipCanvas);
+        }
+      }
+
+      requestAnimationFrame(uiLoop);
+    }
+
+    document.addEventListener('DOMContentLoaded', initUI);
+  </script>
+
+  <!-- ═══ GAME LOGIC LAYER (injected after UI shell) ═══ -->
+  <!-- Load order: ML → Entities → Engine → Init -->
+  <script src="game-ml.js"></script>
+  <script src="game-entities.js"></script>
+  <script src="game-engine.js"></script>
+  <script src="game-init.js"></script>
+</body>
+</html>
